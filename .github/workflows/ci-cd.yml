@@ -38,13 +38,18 @@ jobs:
           docker push "${{ env.IMAGE_NAME }}:${{ github.sha }}"
 
       - name: Deploy to EC2 via SSH
-        uses: appleboy/ssh-action@v1.2.0
-        with:
-          host: ${{ vars.EC2_HOST }}
-          username: ubuntu
-          key: ${{ secrets.EC2_SSH_KEY }}
-          fingerprint: ${{ vars.EC2_FINGERPRINT }}
-          script: |
-            sudo docker pull "${{ env.IMAGE_NAME }}:${{ github.sha }}"
-            sudo docker rm -f student-cicd-app || true
-            sudo docker run -d --name student-cicd-app --restart unless-stopped -p 3002:3001 "${{ env.IMAGE_NAME }}:${{ github.sha }}"
+        env:
+          EC2_HOST: ${{ vars.EC2_HOST }}
+          EC2_FINGERPRINT: ${{ vars.EC2_FINGERPRINT }}
+          EC2_SSH_KEY: ${{ secrets.EC2_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$EC2_SSH_KEY" > ~/.ssh/id_rsa
+          chmod 600 ~/.ssh/id_rsa
+          ssh-keyscan -t ed25519 "$EC2_HOST" > ~/.ssh/known_hosts
+          ssh-keygen -lf ~/.ssh/known_hosts -E sha256 | grep -F "$EC2_FINGERPRINT"
+          ssh -i ~/.ssh/id_rsa "ubuntu@$EC2_HOST" "
+            sudo docker pull '${{ env.IMAGE_NAME }}:${{ github.sha }}' &&
+            (sudo docker rm -f student-cicd-app || true) &&
+            sudo docker run -d --name student-cicd-app --restart unless-stopped -p 3002:3001 '${{ env.IMAGE_NAME }}:${{ github.sha }}'
+          "
